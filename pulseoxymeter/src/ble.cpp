@@ -126,7 +126,7 @@ NimBLEService* BLE::setupBatteryService() {
     );
 
 
-    // Optional: dynamically respond to read
+    //dynamically respond to read
     class BatteryReadCallback : public NimBLECharacteristicCallbacks {
         void onRead(NimBLECharacteristic* pChar,NimBLEConnInfo& connInfo) override {
             uint8_t batteryLevel = analogRead(BATTERY_ADC_PIN)/16; // your function or simulated value
@@ -185,6 +185,14 @@ NimBLEService* BLE::setupEncryptedCustomService() {
 }
 
 NimBLEService* BLE::setupCustomService() {
+    //dynamically respond to read
+    class AmountDataReadCallback : public NimBLECharacteristicCallbacks {
+        void onRead(NimBLECharacteristic* pChar,NimBLEConnInfo& connInfo) override {
+            uint8_t numDataPoints = NUM_DATA_POINTS; // your function or simulated value
+            pChar->setValue(&numDataPoints, 1);
+            Serial.printf("Number Data points read requested, responding with: %d%%\n", numDataPoints);
+        }
+    };
 
     NimBLEService*        customService = pServer->createService(GATT_CUSTOM_SERVICE_UUID);
     NimBLECharacteristic* customCharacteristics =
@@ -194,6 +202,9 @@ NimBLEService* BLE::setupCustomService() {
                         NIMBLE_PROPERTY::NOTIFY);
     customCharacteristics->setValue("Custom Data");
     customCharacteristics->setCallbacks(&chrCallbacks);
+    customCharacteristics->setCallbacks(new AmountDataReadCallback());
+
+
     /** Custom descriptor: Arguments are UUID, Properties, max length of the value in bytes */
     NimBLEDescriptor* pC01Ddsc =
         customCharacteristics->createDescriptor(GATT_CUSTOM_DESCRIPTOR_UUID,
@@ -225,7 +236,7 @@ NimBLEService* BLE::setupCustomService() {
  *
  * @note The function uses analogRead to simulate heart rate data and manages BLE notifications accordingly.
  */
-void BLE::loop()
+void BLE::loop(float* currentData)
 {
     if (pServer->getConnectedCount()) 
     {
@@ -233,8 +244,10 @@ void BLE::loop()
         if (pSvc) {
             NimBLECharacteristic* pChr = pSvc->getCharacteristic(GATT_CUSTOM_CHAR_UUID);
             if (pChr) {
+                // Convert float data to uint8_t for BLE transmission
+                memcpy(data, currentData, NUM_DATA_POINTS*sizeof(float));
+                pChr->setValue(data, NUM_DATA_POINTS*sizeof(float));
                 pChr->notify();
-                // Serial.printf("sending custom data notification\n");
             }
         }
 
@@ -244,9 +257,13 @@ void BLE::loop()
             if (pChr) {
                 heartRate = static_cast<uint8_t>(analogRead(32)/16);
                 // Flag = 0b00000000 → 8-bit HR value, no extra info
-                uint8_t data[2] = {0x00, heartRate};
+                data[0] = 0x00; 
+                data[1] = heartRate;
                 pChr->setValue(data, 2);
                 pChr->notify();
+                //TODO:  Later delay should be controlled from frontend
+                // For now to debug
+                delay(100);
                 // Serial.printf("Sent HR: %d bpm\n", heartRate);
             }
         }

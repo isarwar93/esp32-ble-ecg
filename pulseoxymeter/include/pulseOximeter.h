@@ -4,41 +4,42 @@
 #include <MAX3010x.h>
 #include "filters.h"
 
-// 1. kEdgeThreshold = -2000.0
-//     What it does: Used for detecting peaks or edges in the filtered IR signal to detect heartbeats.
-//     How to adjust:
-//         If heartbeats are not detected, try decreasing (more negative) this threshold, e.g., -3000.0.
-//         If there are too many false detections, increase it, e.g., -1000.0.
-//         The optimal value depends on signal amplitude after filtering. You might want to log the filtered signal to see typical values.
-// Edge Detection Threshold (decrease for MAX30100)
+// // 1. kEdgeThreshold = -2000.0
+// //     What it does: Used for detecting peaks or edges in the filtered IR signal to detect heartbeats.
+// //     How to adjust:
+// //         If heartbeats are not detected, try decreasing (more negative) this threshold, e.g., -3000.0.
+// //         If there are too many false detections, increase it, e.g., -1000.0.
+// //         The optimal value depends on signal amplitude after filtering. You might want to log the filtered signal to see typical values.
+// // Edge Detection Threshold (decrease for MAX30100)
+// // const float kEdgeThreshold = -2000.0;
 // const float kEdgeThreshold = -2000.0;
+
+
+// //     Low-pass filter: Removes high-frequency noise.
+// //     High-pass filter: Removes slow drift (baseline wandering).
+// // Adjustments:
+// //     If  getting too much noise, lower kLowPassCutoff (e.g., 0.5).
+// //     If the baseline drifts too much, increase kHighPassCutoff (e.g., 0.5).
+// //     Note: Cutoffs should be in Hz and chosen relative to your sampling rate (400 Hz). 
+// //For heart rate signals, the range of interest is usually 0.5–4 Hz.
+
+
+// Edge Detection Threshold (decrease for MAX30100)
 const float kEdgeThreshold = -2000.0;
 
-
-//     Low-pass filter: Removes high-frequency noise.
-//     High-pass filter: Removes slow drift (baseline wandering).
-// Adjustments:
-//     If  getting too much noise, lower kLowPassCutoff (e.g., 0.5).
-//     If the baseline drifts too much, increase kHighPassCutoff (e.g., 0.5).
-//     Note: Cutoffs should be in Hz and chosen relative to your sampling rate (400 Hz). 
-//For heart rate signals, the range of interest is usually 0.5–4 Hz.
 // Filters
-// const float kLowPassCutoff = 5.0;
-// const float kHighPassCutoff = 0.5;
-
-const float kLowPassCutoff = 1.0; // Low-pass filter cutoff frequency in Hz
-const float kHighPassCutoff = 0.1;
+const float kLowPassCutoff = 5.0;
+const float kHighPassCutoff = 0.5;
 
 // Averaging
 const bool kEnableAveraging = false;
 const int kAveragingSamples = 5;
 const int kSampleThreshold = 5;
 
-
 class PulseOximeter{
 public:
     void init();
-    void loop();
+    bool read_pox(float* data);
 
 private:
     // Sensor (adjust to your sensor type)
@@ -49,9 +50,6 @@ private:
     // Finger Detection Threshold and Cooldown
     const unsigned long kFingerThreshold = 10000;
     const unsigned int kFingerCooldownMs = 500;
-
-    // const unsigned long kFingerThreshold = 30;
-    // const unsigned int kFingerCooldownMs = 50;
 
     //--------  Filters ------------------
 

@@ -1,8 +1,8 @@
 #include "pulseOximeter.h"
-
+float globalFloatData[NUM_DATA_POINTS];
 
 void PulseOximeter::init(){
-    Wire.setPins(17, 18);
+    Wire.setPins(POX_I2C_SDA, POX_I2C_SCL);
     if(sensor.begin() && sensor.setSamplingRate(kSamplingRate)) { 
         Serial.println("Sensor initialized");
     }
@@ -11,8 +11,10 @@ void PulseOximeter::init(){
         while(1);
     }
 }
-
-void PulseOximeter::loop(){
+// uint8_t counter_test = 4;
+bool PulseOximeter::read_pox(float* data){
+    bool dataReady = false;
+    float localFloatData[NUM_DATA_POINTS];
     auto sample = sensor.readSample(1000);
     float current_value_red = sample.red;
     float current_value_ir = sample.ir;
@@ -73,7 +75,7 @@ void PulseOximeter::loop(){
                     float r = rred/rir;
                     float spo2 = kSpO2_A * r * r + kSpO2_B * r + kSpO2_C;
                     
-                    if(bpm > 50 && bpm < 250) {
+                    if(bpm > 45 && bpm < 250) {
                         // Average?
                         if(kEnableAveraging) {
                             int average_bpm = averager_bpm.process(bpm);
@@ -85,6 +87,8 @@ void PulseOximeter::loop(){
                                 Serial.print("Time (ms): ");
                                 Serial.println(millis()); 
                                 Serial.print("Heart Rate (avg, bpm): ");
+                                // TODO: put in heart rate notify
+                                localFloatData[1] = (float)average_bpm * 1.0;
                                 Serial.println(average_bpm);
                                 Serial.print("R-Value (avg): ");
                                 Serial.println(average_r);  
@@ -100,7 +104,13 @@ void PulseOximeter::loop(){
                             Serial.print("R-Value (current): ");
                             Serial.println(r);
                             Serial.print("SpO2 (current, %): ");
-                            Serial.println(spo2);   
+                            Serial.println(spo2); 
+                            localFloatData[0] = (float)0 * 1.0; 
+                            localFloatData[1] = (float)bpm * 1.0; 
+                            localFloatData[2] = (float)r * 1.0;
+                            localFloatData[3] = (float)spo2 * 1.0;
+                            localFloatData[4] = (float)bpm * 1.0;
+                            dataReady = true;
                         }
                   }
                   else {
@@ -116,4 +126,16 @@ void PulseOximeter::loop(){
         }
         last_diff = current_diff;
     }
-}
+    // localFloatData[0] = 33+counter_test;
+    // localFloatData[1] = 515+counter_test;
+    // localFloatData[2] = 2192+counter_test;
+    // localFloatData[3] = 1282+counter_test;
+    // localFloatData[4] = 9817;
+
+    // memset(globalFloatData,0,NUM_DATA_POINTS);
+    // memcpy(globalFloatData,localFloatData,NUM_DATA_POINTS*sizeof(float));
+    memcpy(data,localFloatData,NUM_DATA_POINTS*sizeof(float));
+
+    // counter_test = counter_test + 4 ;
+    return dataReady;
+}  

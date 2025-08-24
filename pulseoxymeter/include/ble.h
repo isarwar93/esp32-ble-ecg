@@ -44,7 +44,7 @@ public:
     NimBLECharacteristic* batteryChracteristics;
 
     void init();
-    void loop();
+    void loop(float* data);
 
 private:
 
@@ -59,7 +59,7 @@ private:
 
     NimBLEServer* pServer;
 
-    int data[bufferCount][bufferLength];
+    uint8_t data[NUM_DATA_POINTS*10];
     bool dataReady = false;
     int countRow = 0;
     int countBuffer = 0;
