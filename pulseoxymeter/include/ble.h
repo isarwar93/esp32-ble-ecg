@@ -4,10 +4,15 @@
 #include "nimble.hpp"
 #include "utils.h"
 
+//All following services uuids are in hex
 
 #define GATT_HRS_SERVICE_UUID                   "180d"
 #define GATT_HRS_MEASURE_CHAR_UUID              "2a37"
 #define GATT_HRS_BODY_SENSOR_LOC_CHAR_UUID      "2a38"
+
+#define GATT_POX_SERVICE_UUID                    "1822"
+#define GATT_POX_CONT_MEAS_UUID                  "2a5F"    // Notify
+#define GATT_POX_FEATURE_UUID                    "2a60"    // Read
 
 #define GATT_DEVICE_INFO_SERVICE_UUID           "180a"
 #define GATT_MANUFACTURER_NAME_CHAR_UUID        "2a29"
@@ -41,14 +46,21 @@ public:
     DescriptorCallbacks dscCallbacks;
 
     NimBLECharacteristic* hrChracteristics;
+
+    uint16_t encode_sfloat_11073(float v);
+    std::string buildPlxContinuous(float spo2Pct, float pulseBpm);
+    size_t build_plx_continuous(float spo2_percent, float pulse_bpm, uint8_t out[6]);
+    NimBLECharacteristic* poxChracteristics;
+
     NimBLECharacteristic* batteryChracteristics;
 
     void init();
-    void loop(float* data);
+    void dataSend(bool pulseData,float* data);
 
 private:
 
     NimBLEService* setupHeartRateService();
+    NimBLEService* setupPoxService();
     NimBLEService* setupBatteryService();
     NimBLEService* setupDeviceInfoService();
     NimBLEService* setupEncryptedCustomService();

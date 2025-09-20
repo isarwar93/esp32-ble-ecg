@@ -9,8 +9,6 @@ BLE ble;
 // Queue to pass data between cores
 static QueueHandle_t sampleQ;
 
-// static float latestData[NUM_DATA_POINTS];
-
 // Helper: non-blocking send that drops oldest if full
 inline BaseType_t xQueueSendDropOldest(QueueHandle_t q, const void* item) {
   // First try a non-blocking send
@@ -46,15 +44,14 @@ void bleTask(void *arg) {
     Serial.println("ble task created");
     float currentData[NUM_DATA_POINTS];
     while (true) {
-        // Wait up to 100 ms for a sample
-        if (xQueueReceive(sampleQ, currentData, pdMS_TO_TICKS(100)) == pdTRUE) {
-            // Serial.println("Accessing queue");
-            // Serial.printf("val = %0.2f,%0.2f,%0.2f,%0.2f\n",
-            //                 currentData[0], currentData[1],
-            //                 currentData[2], currentData[3]);
-            ble.loop(currentData);
+        // Wait up to 1 ms for a sample
+        if (xQueueReceive(sampleQ, currentData, pdMS_TO_TICKS(1)) == pdTRUE) {
+            ble.dataSend(true,currentData);
         } else {
             // Timeout: yield a bit
+            // no pulse oximeter data received, send pulse rate data
+            // make the logic better
+            ble.dataSend(false,currentData);
             vTaskDelay(pdMS_TO_TICKS(1));
         }
     }
@@ -63,12 +60,13 @@ void bleTask(void *arg) {
 void setup(void) {
     Serial.begin(115200);
     while(!Serial){delay(2000);}
+
     pox_sensor.init();
     ble.init();
 
-    // setting adc to read from pin 32 with 12 bits of resolution
-    adc1_config_width((adc_bits_width_t)ADC_WIDTH_BIT_12);
-    adc1_config_channel_atten(ADC_INPUT, ADC_ATTEN_DB_12);
+    // // setting adc to read from pin 32 with 12 bits of resolution
+    // adc1_config_width((adc_bits_width_t)ADC_WIDTH_BIT_12);
+    // adc1_config_channel_atten(ADC_INPUT, ADC_ATTEN_DB_12);
     
     Serial.printf("Boot on core %u\n", xPortGetCoreID());
 
@@ -105,9 +103,5 @@ void setup(void) {
 }
 
 void loop() {
-    // delay(1);
-    // uint16_t hrVal = analogRead(32);
-    // Serial.println(hrVal);
-    
-    vTaskDelay(pdMS_TO_TICKS(1000));
+   vTaskDelay(pdMS_TO_TICKS(10));
 }

@@ -72,6 +72,7 @@ void BLE::init(){
     pServer = NimBLEDevice::createServer();
     pServer->setCallbacks(&serverCallbacks);
     NimBLEService* healthService = setupHeartRateService();
+    NimBLEService* poxService = setupPoxService();
     NimBLEService* pBatteryService = setupBatteryService();
     NimBLEService* pDeviceInfoService = setupDeviceInfoService();
 
@@ -84,6 +85,7 @@ void BLE::init(){
     pAdvertising->setName((String(BLE_DEVICE_NAME) + "Adv").c_str());
 
     pAdvertising->addServiceUUID(healthService->getUUID());
+    pAdvertising->addServiceUUID(poxService->getUUID());
     pAdvertising->addServiceUUID(pBatteryService->getUUID());
     pAdvertising->addServiceUUID(pDeviceInfoService->getUUID());
     pAdvertising->addServiceUUID(pEncryptedService->getUUID());
@@ -116,6 +118,74 @@ NimBLEService* BLE::setupHeartRateService() {
     )->setValue(reinterpret_cast<uint8_t*>(&location), 1);
     healthService->start();
     return healthService;
+}
+
+/** IEEE-11073 16-bit SFLOAT encoder (mantissa 12-bit, exponent 4-bit, base-10).
+ *  We prefer exponent = -1 (one decimal place) so 97.4% -> mantissa 974, exp -1.
+ *  Falls back to other exponents if needed to fit range [-2048..2047].
+ */
+uint16_t BLE::encode_sfloat_11073(float v) {
+  if (isnan(v)) return 0x07FF;   // NaN per spec
+  if (isinf(v)) return (v > 0) ? 0x07FE : 0x0802; // +INF / -INF
+
+  int exp = -1;                  // try 1 decimal place first
+  long mant = lroundf(v * 10.0f);
+
+  // Adjust exponent so mantissa fits in [-2048..2047]
+  while (mant > 2047)  { mant = lroundf(mant / 10.0f); exp++; if (exp > 7) break; }
+  while (mant < -2048) { mant = lroundf(mant / 10.0f); exp++; if (exp > 7) break; }
+
+  // If still out of range, clamp
+  if (mant > 2047)  mant = 2047;
+  if (mant < -2048) mant = -2048;
+  // Pack: bits [15:12] exponent (4-bit two's complement), bits [11:0] mantissa (two's complement)
+  uint16_t umant = (uint16_t)(mant & 0x0FFF);
+  uint16_t uexp  = (uint16_t)((exp & 0x0F) << 12);
+  return (uint16_t)(uexp | umant);
+}
+
+/** Build PLX Continuous Measurement payload:
+ *  Flags (u16) + SpO2 (SFLOAT) + Pulse Rate (SFLOAT)
+ *  Returns payload length in bytes (always 6 here).
+ */
+size_t BLE::build_plx_continuous(float spo2_percent, float pulse_bpm, uint8_t out[6]) {
+  // Flags bit0=SpO2 present, bit1=Pulse present
+  uint16_t flags = 0x0003;
+  uint16_t spo2  = encode_sfloat_11073(spo2_percent);
+  uint16_t pr    = encode_sfloat_11073(pulse_bpm);
+
+  // Little-endian
+  out[0] = (uint8_t)(flags & 0xFF);
+  out[1] = (uint8_t)((flags >> 8) & 0xFF);
+  out[2] = (uint8_t)(spo2 & 0xFF);
+  out[3] = (uint8_t)((spo2 >> 8) & 0xFF);
+  out[4] = (uint8_t)(pr & 0xFF);
+  out[5] = (uint8_t)((pr >> 8) & 0xFF);
+  return 6;
+}
+
+NimBLEService* BLE::setupPoxService() {
+    NimBLEService* poxService = pServer->createService(GATT_POX_SERVICE_UUID);
+    
+    // Features (minimal bitmask; here just "MeasurementStatus not supported")
+    NimBLECharacteristic* poxFeat =
+    poxService->createCharacteristic(GATT_POX_FEATURE_UUID, 
+                    NIMBLE_PROPERTY::READ);
+    // Spec-defined bitfields; 0 = minimal
+    uint32_t features = 0x00000000;
+    poxFeat->setValue((uint8_t*)&features, sizeof(features));
+    hrChracteristics->setCallbacks(&chrCallbacks);
+
+    poxChracteristics =
+    poxService->createCharacteristic(
+        GATT_POX_CONT_MEAS_UUID,
+        NIMBLE_PROPERTY::NOTIFY
+    );
+    // CCCD so centrals can enable notifications
+    poxChracteristics->createDescriptor("2902"); // Client Characteristic Configuration
+    poxChracteristics->setCallbacks(&chrCallbacks);
+    poxService->start();
+    return poxService;
 }
 
 NimBLEService* BLE::setupBatteryService() {
@@ -218,6 +288,33 @@ NimBLEService* BLE::setupCustomService() {
     return customService;
 }
 
+float readNTC_TempC()
+{
+    // Oversample
+    uint32_t acc = 0;
+    for (int i = 0; i < NTC_NUM_SAMPLES; ++i) {
+        acc += analogRead(TEMPERATURE_ADC_PIN);
+        delayMicroseconds(10);
+    }
+    uint16_t adc = (uint16_t)(acc / NTC_NUM_SAMPLES);
+    //Avoid division by zero
+    if (adc == 0)  return 1; 
+    float Rntc = NTC_DIVIDER_RESISTOR * 
+            ( (float)(ADC_MAX - adc) / (float)adc );
+    // Serial.print("ntc res:");
+    // Serial.println(Rntc);  
+    float temp_kelvin = NOMINAL_TEMPERATURE_KELVIN;
+    float temp_res = NTC_NOMINAL_RESISTANCE;
+    float temp_beta = NTC_BETA;
+      // 1/T = 1/T0 + (1/Beta)*ln(R/R0)
+    float invT = (1.0f / temp_kelvin) + ((1.0f / temp_beta) * 
+    log(Rntc / (float)temp_res));
+    float T_K  = 1.0f / invT;
+    float resultant_temp =  T_K - 273.15f;
+    return resultant_temp;
+}
+
+
 
 /**
  * @brief Main loop for BLE operations.
@@ -236,35 +333,60 @@ NimBLEService* BLE::setupCustomService() {
  *
  * @note The function uses analogRead to simulate heart rate data and manages BLE notifications accordingly.
  */
-void BLE::loop(float* currentData)
+void BLE::dataSend(bool poxData,float* currentData)
 {
     if (pServer->getConnectedCount()) 
     {
         NimBLEService* pSvc = pServer->getServiceByUUID(GATT_CUSTOM_SERVICE_UUID);
         if (pSvc) {
             NimBLECharacteristic* pChr = pSvc->getCharacteristic(GATT_CUSTOM_CHAR_UUID);
-            if (pChr) {
+            if (pChr && !poxData) {
+                float ecg = 0.0f;
+                float pulse = static_cast<float>(analogRead(PULSE_RATE_ADC_PIN));
+                if((digitalRead(13) == 1)||(digitalRead(15) == 1)){
+                    //Serial.println('!');
+                }
+                else{
+                    // send the value of analog input 0:
+                    ecg = static_cast<float>(analogRead(ECG_ADC_PIN));
+                    Serial.println("ecg:");
+                    Serial.println(analogRead(ECG_ADC_PIN));
+                }
                 // Convert float data to uint8_t for BLE transmission
+                
+                currentData[0] = ecg; 
+                currentData[1] = pulse; 
+                currentData[2] = readNTC_TempC();
+
                 memcpy(data, currentData, NUM_DATA_POINTS*sizeof(float));
                 pChr->setValue(data, NUM_DATA_POINTS*sizeof(float));
                 pChr->notify();
             }
         }
-
+        // Heart rate service -> not being used currently
         pSvc = pServer->getServiceByUUID(GATT_HRS_SERVICE_UUID);
         if (pSvc) {
             NimBLECharacteristic* pChr = pSvc->getCharacteristic(GATT_HRS_MEASURE_CHAR_UUID);
-            if (pChr) {
-                heartRate = static_cast<uint8_t>(analogRead(32)/16);
-                // Flag = 0b00000000 → 8-bit HR value, no extra info
-                data[0] = 0x00; 
-                data[1] = heartRate;
-                pChr->setValue(data, 2);
+            if (pChr && !poxData) {
+
+                uint16_t pulseRate = static_cast<float>(analogRead(PULSE_RATE_ADC_PIN));
+                const uint8_t FLAGS = 0x01; // bit0=1 => 16-bit heart rate
+                data[0] = FLAGS;
+                data[1] = (uint8_t)(pulseRate & 0xFF);       // LSB
+                data[2] = (uint8_t)((pulseRate >> 8) & 0xFF);// MSB
+                pChr->setValue(data, 3);
                 pChr->notify();
-                //TODO:  Later delay should be controlled from frontend
-                // For now to debug
-                delay(100);
-                // Serial.printf("Sent HR: %d bpm\n", heartRate);
+            }
+        }
+        // -------------------------------------------------------------------
+        pSvc = pServer->getServiceByUUID(GATT_POX_SERVICE_UUID);
+        if (pSvc) {
+            NimBLECharacteristic* pChr = pSvc->getCharacteristic(GATT_POX_CONT_MEAS_UUID);
+            if (pChr && poxData) {
+                uint8_t payload[6];
+                size_t n = build_plx_continuous(currentData[0], currentData[1], payload);
+                pChr->setValue(payload, n);
+                pChr->notify(); // sent only if CCCD enabled
             }
         }
     }

@@ -1,7 +1,7 @@
 #ifndef PULSE_OXIMETER_H
 #define PULSE_OXIMETER_H
 #include "config.h"
-#include <MAX3010x.h>
+// #include <MAX3010x.h>
 #include "filters.h"
 
 // // 1. kEdgeThreshold = -2000.0
@@ -43,13 +43,14 @@ public:
 
 private:
     // Sensor (adjust to your sensor type)
-    MAX30102 sensor;
-    MAX30102::SamplingRate kSamplingRate = sensor.SAMPLING_RATE_400SPS;
+    // MAX30102 sensor;
+    // MAX30102::SamplingRate kSamplingRate = sensor.SAMPLING_RATE_400SPS;
     const float kSamplingFrequency = 400.0;
 
     // Finger Detection Threshold and Cooldown
     const unsigned long kFingerThreshold = 10000;
     const unsigned int kFingerCooldownMs = 500;
+    const bool kEnableAveraging = true;
 
     //--------  Filters ------------------
 
