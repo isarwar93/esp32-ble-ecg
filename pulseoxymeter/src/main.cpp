@@ -53,6 +53,8 @@ void bleTask(void *arg) {
             // make the logic better
             ble.dataSend(false,currentData);
             vTaskDelay(pdMS_TO_TICKS(1));
+            // slow it down for now, needs to remove it
+            vTaskDelay(pdMS_TO_TICKS(1000));
         }
     }
 }

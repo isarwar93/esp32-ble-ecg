@@ -24,20 +24,17 @@
 #define POX_I2C_SDA 17
 #define POX_I2C_SCL 18
 
-
 // Choose your board's ADC resolution
 #define  ADC_BITS    12      
 #define  ADC_MAX     (1L << ADC_BITS) - 1
 
-#define ECG_ADC_PIN         GPIO_NUM_32    // GPIO32
-#define PULSE_RATE_ADC_PIN  GPIO_NUM_33    // GPIO33
-#define TEMPERATURE_ADC_PIN        GPIO_NUM_34    // GPIO33
-#define BATTERY_ADC_PIN     GPIO_NUM_35    // GPIO39
-
+#define ECG_ADC_PIN           GPIO_NUM_32    
+#define PULSE_RATE_ADC_PIN    GPIO_NUM_33    
+#define TEMPERATURE_ADC_PIN   GPIO_NUM_34    
+#define BATTERY_ADC_PIN       GPIO_NUM_35    
 
 #define NUM_DATA_POINTS 5
 extern float globalFloatData[];
-
 
 // ====== Constants for temperature sensor  ======
 // static const long  Rseries     = 4400;   // series resistor in ohms (e.g. 10k)
